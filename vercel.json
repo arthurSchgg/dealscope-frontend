@@ -1,0 +1,43 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "node -e \"console.log('Static frontend')\"",
+  "outputDirectory": "public",
+  "rewrites": [
+    {
+      "source": "/api/v1/:path*",
+      "destination": "/api/proxy?route=/api/v1/:path*"
+    },
+    {
+      "source": "/login",
+      "destination": "/api/proxy?route=/login"
+    },
+    {
+      "source": "/logout",
+      "destination": "/api/proxy?route=/logout"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        }
+      ]
+    }
+  ]
+}
