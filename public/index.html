@@ -10,13 +10,13 @@
 <a class="brand" href="#dashboard"><img src="/assets/logo.svg" alt="">DealScope</a>
 <div class="side-label">WORKSPACE</div>
 <nav aria-label="Navegação principal">
-<button data-page="dashboard">Visão geral</button><button data-page="search">Pesquisar</button>
-<button data-page="monitors">Monitoramentos</button><button data-page="favorites">Favoritos</button>
-<button data-page="notifications">Notificações</button><button data-page="settings">Configurações</button>
+<button data-page="dashboard"><span class="nav-label">Visão geral</span></button><button data-page="search"><span class="nav-label">Pesquisar</span></button>
+<button data-page="monitors"><span class="nav-label">Monitoramentos</span></button><button data-page="favorites"><span class="nav-label">Favoritos</span></button>
+<button data-page="notifications"><span class="nav-label">Notificações</span></button><button data-page="settings"><span class="nav-label">Configurações</span></button>
 </nav>
-<div class="account"><span id="owner">Workspace privado</span><button id="logout" class="quiet">Sair</button></div>
+<div class="account"><div id="avatar" class="avatar" aria-hidden="true">DS</div><div class="account-info"><span id="owner">Workspace privado</span><small>Conta pessoal</small></div><button id="logout" class="quiet" aria-label="Sair" title="Sair"><span class="sr-only">Sair</span></button></div>
 </aside>
-<main><header class="topbar"><button id="nav-toggle" class="quiet" aria-label="Alternar navegação">☰</button><span>Workspace / <span id="crumb">Visão geral</span></span><span class="private">Privado</span></header>
+<main><header class="topbar"><button id="nav-toggle" class="quiet icon-button" aria-label="Alternar navegação" aria-expanded="true"></button><span class="breadcrumb">Workspace <span class="breadcrumb-separator">/</span> <strong id="crumb">Visão geral</strong></span><span class="private"><span class="private-dot"></span> Workspace privado</span></header>
 <section id="message" role="status" aria-live="polite" hidden></section>
 <section id="content" aria-live="polite" aria-busy="true"></section></main>
 <dialog id="modal"><div id="modal-content"></div></dialog>
