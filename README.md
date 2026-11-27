@@ -1,32 +1,21 @@
 # DealScope Frontend
 
-Interface web privada para pesquisa e acompanhamento de preços. HTML, CSS e JavaScript puro; identidade Dark Tech + Monochrome.
+HTML, CSS e JavaScript puro. Deploy preferencial na Vercel, com API Spring Boot no Northflank e PostgreSQL no Neon.
 
-## Arquitetura
+## Vercel
 
-O navegador acessa o frontend por HTTPS. Nginx serve os arquivos estáticos e encaminha /api/v1, /login e /logout ao backend Spring Boot via HTTPS, com validação de certificado. As requisições do navegador permanecem na mesma origem; cookies de sessão e CSRF continuam sob controle do backend. Não há chave de API, senha, token Bearer ou credencial de banco no código do frontend. O HTML inicial não contém dados privados; toda consulta de dados é autenticada pelo backend.
+Importe este repositório, branch main. Framework Other, diretório raiz do repositório, output public. O arquivo vercel.json configura os recursos estáticos e a função de proxy de mesma origem.
 
-O backend existente continua atendendo sua própria interface até a migração ser verificada. Não é necessário liberar CORS.
+Configure BACKEND_ORIGIN nas variáveis de ambiente do projeto (Production/Preview conforme necessário). Use a origem HTTPS real do backend, sem caminho. Não inclua senha, token, credencial Neon ou credenciais de login na Vercel.
 
-## Executar
+A função encaminha /api/v1, /login e /logout e mantém os cookies e CSRF. Requisições privadas não devem ser armazenadas em cache. Sem BACKEND_ORIGIN, a API responde 503. Após configurar, faça deploy e teste login, sessão, busca, favoritos, monitoramentos e logout.
 
-1. Aguarde um backend acessível por HTTPS.
-2. Copie .env.example para .env e configure BACKEND_HOST com o hostname real, sem https://, caminho ou credenciais.
-3. Execute docker compose up --build e abra http://localhost:8081. Para testes com cookies Secure utilize HTTPS (a exceção localhost depende do navegador).
+O suporte Docker/Nginx anterior permanece como alternativa local. O proxy Vercel ainda exige teste integrado com o backend publicado. Não há dados fictícios.
 
-## Render
+## Northflank
 
-O Blueprint render.yaml define um web service Docker Free, com health check do servidor estático. BACKEND_HOST deve ser informado no painel usando o hostname verificado do backend. O endpoint /healthz verifica apenas o Nginx, não a disponibilidade da API. O serviço precisa de DNS e TLS válidos no backend. O plano Free pode suspender instâncias por inatividade. Verifique login, logout, sessão, pesquisa e monitoramento antes de retirar a interface antiga do backend.
+O backend é mantido em https://github.com/arthurSchgg/dealscope-backend. Consulte docs/NORTHFLANK_DEPLOY.md nesse repositório. O banco existente permanece no Neon.
 
-Blueprint: https://dashboard.render.com/blueprint/new?repo=https://github.com/arthurSchgg/dealscope-frontend
+## Desenvolvimento local
 
-## Funcionalidades
-
-- Dashboard com dados persistidos e navegação lateral.
-- Pesquisa local e externa, filtros e comparação de ofertas.
-- Confirmação de variante e ofertas; acompanhamento somente por seleção manual.
-- Favoritos, histórico gráfico e tabular, grupos de monitoramento e notificações.
-- Status de fontes e limites de chamadas.
-- Interface responsiva sem dependências JavaScript externas.
-
-Código migrado da interface do backend, sem dados fictícios e sem credenciais. A homologação desta separação exige os dois serviços ativos e teste ponta a ponta. O deploy não foi realizado.
+O Compose/Nginx usa BACKEND_HOST (hostname sem esquema); para Vercel use BACKEND_ORIGIN (origem HTTPS completa). Não publique .env.
