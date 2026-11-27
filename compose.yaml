@@ -1,0 +1,8 @@
+services:
+  frontend:
+    build: .
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      BACKEND_HOST: ${BACKEND_HOST:?set the deployed backend hostname}
+      PORT: "8080"
