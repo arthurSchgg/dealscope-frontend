@@ -100,53 +100,108 @@ async function dashboard(root){
 }
 function specMap(text){const out=Object.create(null);for(const row of text.split(';').map(s=>s.trim()).filter(Boolean)){const i=row.indexOf('=');if(i<1||!row.slice(i+1).trim())throw Error('Use especificações no formato chave=valor; chave=valor.');out[row.slice(0,i).trim()]=row.slice(i+1).trim();}return out;}
 function searchPage(root){
- root.append(heading('Pesquisar produtos','Descubra ofertas externas ou consulte seu catálogo. Nenhum resultado é monitorado automaticamente.'));
- const query=input(searchState.query),mode=select([['live','Fontes externas'],['local','Catálogo salvo']],searchState.mode);
- const exact=select([['false','Pesquisa ampla'],['true','Modelo específico']],String(searchState.exact));
- const brands=input(searchState.brands),stores=input(searchState.stores),min=input(searchState.min,'number'),max=input(searchState.max,'number'),category=input(searchState.category),specs=input(searchState.specs);
- query.placeholder='Ex.: Havit Houyi M4 Pro X ou teclado mecânico';brands.placeholder='Marcas separadas por vírgula';stores.placeholder='Lojas separadas por vírgula';specs.placeholder='wireless=true; layout=75%';
- const results=el('div','list');const filterGrid=add(el('div','filters'),field('Fonte',mode),field('Modo',exact),field('Marcas',brands),field('Lojas',stores),field('Preço mínimo',min),field('Preço máximo',max),field('Categoria (catálogo)',category),field('Especificações (catálogo)',specs));
- function syncMode(){category.disabled=mode.value==='live';specs.disabled=mode.value==='live';}mode.addEventListener('change',syncMode);syncMode();
- const submit=button('Pesquisar',run,'primary');
- const form=el('form','stack');form.append(add(el('div','searchrow'),query,submit),filterGrid);form.addEventListener('submit',e=>{e.preventDefault();busy(submit,run);});
- root.append(panel(form),results);
+ root.append(heading('Pesquisar produtos','Compare ofertas externas ou explore seu catálogo. Nenhum resultado é monitorado automaticamente.'));
+ const query=input(searchState.query),mode=select([['live','Fontes externas'],['local','Catálogo salvo']],searchState.mode),exact=select([['false','Pesquisa ampla'],['true','Modelo específico']],String(searchState.exact));
+ const category=select([['auto','Automática'],...Object.entries(taxonomy).map(([k,v])=>[k,v[0]])],searchState.categoryChoice||'auto');
+ query.placeholder='Ex.: Mouse, teclado mecânico, RTX 4060';
+ const min=input(searchState.min,'number'),max=input(searchState.max,'number');min.placeholder='R$ 0';max.placeholder='Sem limite';
+ const order=select([['asc','Menor preço'],['desc','Maior preço'],['name','Nome A–Z']],'asc');
+ const facets=el('div','facet-list'),results=el('div','list'),summary=el('div','result-summary'),selected=new Map(),warnings=el('div','stack'),categoryHint=el('small');
+ let items=[],loaded=false,currentKind='other',lastMode=mode.value,runId=0;
+ const submit=button('Pesquisar',run,'primary'),form=el('form','stack');
+ form.append(add(el('div','searchrow'),query,submit),add(el('div','filters search-controls'),field('Fonte',mode),field('Modo',exact),field('Categoria',category)));
+ form.addEventListener('submit',e=>{e.preventDefault();busy(submit,run);});
+ function kind(){const k=category.value==='auto'?categoryOf(query.value):category.value;if(category.value==='auto'&&k==='other'&&items.length){const ks=[...new Set(items.map(itemCategory).filter(x=>x!=='other'))];if(ks.length===1)return ks[0];}return k;}
+ function valuesFor(item,key){
+  if(key==='brand')return [item.brand||brandOf(item.title||item.name)].filter(Boolean);
+  if(key==='store')return item.offers?item.offers.map(o=>storeName(o.store)).filter(Boolean):[storeName(item.store)].filter(Boolean);
+  return facetValues(itemSpecs(item,currentKind)[key]);
+ }
+ function group(key,label,options){
+  if(!options.length)return null;const node=el('details','facet-group');node.open=true;node.append(el('summary','',label));
+  const rows=el('div','facet-options');for(const value of options){
+   const check=input('','checkbox');check.checked=selected.get(key)?.has(value)||false;
+   check.addEventListener('change',()=>{const set=selected.get(key)||new Set();if(check.checked)set.add(value);else set.delete(value);selected.set(key,set);draw();});
+   rows.append(add(el('label','facet-option'),check,el('span','',value)));
+  }node.append(rows);return node;
+ }
+ function rebuild(){
+  const next=kind();if(next!==currentKind){for(const k of [...selected.keys()])if(!['brand','store'].includes(k))selected.delete(k);currentKind=next;}
+  categoryHint.textContent='Categoria: '+(currentKind==='other'&&category.value==='auto'?'Automática':taxonomy[currentKind][0]);facets.replaceChildren();
+  const available=items.filter(x=>currentKind==='other'||itemCategory(x)===currentKind);
+  for(const key of ['brand','store',...taxonomy[currentKind][2]]){
+   const observed=available.flatMap(x=>valuesFor(x,key)),defaults=loaded?[]:(key==='store'?['KaBuM!','Pichau','TerabyteShop','Mercado Livre','Amazon']:presets[key]||[]);
+   const options=[...new Set([...observed,...defaults,...(selected.get(key)||[])])].sort((a,b)=>a.localeCompare(b,'pt-BR',{numeric:true}));
+   const g=group(key,key==='brand'?'Marca':key==='store'?'Loja':labels[key],options);if(g)facets.append(g);
+  }
+  if(!facets.childElementCount)facets.append(el('small','','As opções aparecem de acordo com os dados encontrados.'));
+ }
+ function filtered(){
+  return items.filter(x=>{
+   if(currentKind!=='other'&&itemCategory(x)!==currentKind)return false;
+   const price=Number(x.price??x.lowestPrice);if(x.price==null&&x.lowestPrice==null&&(min.value||max.value))return false;
+   if(min.value&&price<Number(min.value)||max.value&&price>Number(max.value))return false;
+   return [...selected].every(([key,values])=>!values.size||valuesFor(x,key).some(v=>[...values].some(s=>normal(s)===normal(v))));
+  }).sort((a,b)=>order.value==='name'?String(a.title||a.name).localeCompare(String(b.title||b.name),'pt-BR'):order.value==='desc'?Number(b.price??b.lowestPrice??0)-Number(a.price??a.lowestPrice??0):Number(a.price??a.lowestPrice??0)-Number(b.price??b.lowestPrice??0));
+ }
+ function draw(){
+  if(!loaded){summary.textContent='Pesquise para ver produtos';results.replaceChildren(empty('Digite o nome de um produto ou selecione uma categoria.'));return;}
+  const visible=filtered();summary.textContent=visible.length+' de '+items.length+' resultados retornados';results.replaceChildren();
+  if(!visible.length){results.append(empty('Nenhum resultado com estes filtros. Dados não informados não são considerados correspondências.'));return;}
+  for(const c of visible){
+   if(lastMode==='local'){results.append(productCard(c,productActions(c)));continue;}
+   const details=Object.values(itemSpecs(c,itemCategory(c))).slice(0,4).join(' · ');
+   results.append(panel(add(el('div','product-head'),img(c.imageUrl),add(el('div','product-info'),el('small','',c.source.replaceAll('_',' ')+' · '+(c.store||'Loja não informada')),el('h3','',c.title),details?el('small','',details):null,el('span','price',money(c.price))),button('Ver ofertas',()=>preview(c),'primary'))));
+  }
+ }
+ function clear(){selected.clear();min.value='';max.value='';rebuild();draw();}
+ const filterPanel=add(el('aside','catalog-filters'),add(el('div','toolbar'),el('h2','','Filtros'),button('Limpar',clear,'quiet')),categoryHint,add(el('div','price-filter'),field('Preço mínimo',min),field('Preço máximo',max)),facets,el('small','facet-note','Filtros técnicos usam atributos salvos ou informações explícitas no título. Aplicam-se aos resultados retornados, não a todo o estoque das lojas.'));
+ root.append(panel(form),add(el('div','catalog-layout'),filterPanel,add(el('section','catalog-results'),add(el('div','result-bar'),summary,field('Ordenar',order)),warnings,results)));
+ query.addEventListener('input',()=>{rebuild();draw();});category.addEventListener('change',()=>{rebuild();draw();});
+ mode.addEventListener('change',()=>{runId++;loaded=false;items=[];selected.clear();warnings.replaceChildren();rebuild();draw();});
+ [min,max].forEach(n=>n.addEventListener('input',draw));order.addEventListener('change',draw);rebuild();draw();
  async function run(){
   if(min.value&&max.value&&Number(min.value)>Number(max.value))throw Error('Preço mínimo maior que o máximo.');
-  Object.assign(searchState,{query:query.value,exact:exact.value==='true',brands:brands.value,stores:stores.value,min:min.value,max:max.value,mode:mode.value,category:category.value,specs:specs.value});
-  const split=v=>v.split(',').map(s=>s.trim()).filter(Boolean);
-  const payload={query:query.value.trim(),exact:exact.value==='true',brands:split(brands.value),stores:split(stores.value),minPrice:min.value===''?null:Number(min.value),maxPrice:max.value===''?null:Number(max.value)};
-  if(mode.value==='live'&&!payload.query)throw Error('Digite um produto ou categoria.');
-  results.replaceChildren(empty('Consultando fontes...'));
+  const q=query.value.trim()||(category.value!=='auto'?taxonomy[category.value][0]:'');if(mode.value==='live'&&!q)throw Error('Digite um produto ou selecione uma categoria.');
+  const id=++runId,source=mode.value;loaded=false;items=[];warnings.replaceChildren();results.replaceChildren(empty('Consultando fontes...'));summary.textContent='Consultando...';
+  Object.assign(searchState,{query:query.value,exact:exact.value==='true',min:min.value,max:max.value,mode:source,categoryChoice:category.value});
+  const payload={query:source==='local'?query.value.trim():q,exact:exact.value==='true',brands:[],stores:[],minPrice:null,maxPrice:null};
   try{
-   if(mode.value==='local'){
-    const ps=await api('/api/v1/products/search','POST',{...payload,category:category.value.trim()||null,specifications:specMap(specs.value),limit:100});
-    results.replaceChildren(el('h2','',ps.length+' produtos encontrados'));
-    ps.forEach(p=>results.append(productCard(p,productActions(p))));if(!ps.length)results.append(empty('Nenhum produto encontrado.'));
-   }else{
-    const data=await api('/api/v1/live/search','POST',payload);results.replaceChildren(el('h2','',data.products.length+' resultados externos'));
-    for(const w of data.warnings)results.append(el('p','warn',w.replaceAll('_',' ')));
-    for(const c of data.products)results.append(panel(add(el('div','product-head'),img(c.imageUrl),add(el('div','product-info'),el('small','',c.source.replaceAll('_',' ')+' · '+(c.store||'Loja não informada')),el('h3','',c.title),el('span','price',money(c.price))),button('Ver ofertas',()=>preview(c),'primary'))));
-    if(!data.products.length)results.append(empty('Nenhum resultado. Verifique as fontes e os filtros.'));
-   }
-  }catch(e){results.replaceChildren(empty('Não foi possível concluir a pesquisa.'));throw e;}
+   const data=source==='local'?await api('/api/v1/products/search','POST',{...payload,category:null,specifications:{},limit:100}):await api('/api/v1/live/search','POST',payload);
+   if(id!==runId)return;lastMode=source;items=source==='local'?data:data.products;loaded=true;
+   for(const w of source==='local'?[]:data.warnings||[])warnings.append(el('p','warn',w.replaceAll('_',' ')));
+   rebuild();draw();
+  }catch(e){if(id===runId){summary.textContent='Falha na consulta';results.replaceChildren(empty('Não foi possível concluir a pesquisa.'));throw e;}}
  }
 }
 async function preview(candidate){
  const m=modalOpen('Ofertas encontradas');m.append(el('p','','Consultando detalhes...'));
  const data=await api('/api/v1/live/products/'+encodeURIComponent(candidate.source)+'/'+encodeURIComponent(candidate.remoteId));
- const p=data.product;m.replaceChildren(add(el('div','modal-head'),el('h2','',p.title),button('Fechar',()=>modal.close(),'quiet')),el('p','','Confira o modelo, a variante e os anúncios antes de salvar. Estoque e frete podem não estar confirmados.'));
+ const p=data.product,auto=autofill(p,candidate);
+ m.replaceChildren(add(el('div','modal-head'),el('h2','',p.title),button('Fechar',()=>modal.close(),'quiet')),el('p','','Dados preenchidos a partir da fonte e do título. Confira as sugestões; estoque, frete e características não informadas podem não estar confirmados.'));
  if(!p.offers.length){m.append(empty('Nenhuma oferta válida retornada pela fonte.'));return;}
- const list=el('div','list');const checked=[];
+ const list=el('div','list'),checked=[];
  for(const o of p.offers){
   const box=input('','checkbox');box.disabled=o.stockStatus==='UNAVAILABLE';checked.push({box,key:o.key});
   list.append(add(el('label','quote-select'),box,add(el('span'),el('strong','',o.store+' — '+money(o.price)),el('p','',o.title||p.title),el('small','',o.stockStatus==='UNAVAILABLE'?'Indisponível':'Estoque não confirmado')),link(o.url,'Ver loja ↗')));
  }
- const name=input(p.title),brand=input(p.brand||''),model=input(''),category=input(''),variant=input(''),specs=input('');
- m.append(list,el('div','divider'),add(el('div','filters'),field('Nome conferido',name),field('Marca',brand),field('Modelo exato',model),field('Categoria',category),field('Variante (cor, versão etc.)',variant),field('Especificações (opcional)',specs)),
- button('Salvar ofertas selecionadas',async()=>{
-  const keys=checked.filter(x=>x.box.checked).map(x=>x.key);
-  if(!keys.length||![name,brand,model,category,variant].every(x=>x.value.trim()))throw Error('Confira todos os campos e selecione pelo menos uma oferta.');
-  const product=await api('/api/v1/live/previews/'+data.previewId+'/confirm','POST',{product:{name:name.value.trim(),brand:brand.value.trim(),model:model.value.trim(),category:category.value.trim(),variant:variant.value.trim(),imageUrl:p.imageUrl,specifications:specMap(specs.value)},offerKeys:keys});
+ const available=checked.filter(x=>!x.box.disabled);if(available.length===1)available[0].box.checked=true;
+ const name=input(auto.name),brand=input(auto.brand),model=input(auto.model),category=select(Object.values(taxonomy).map(x=>[x[0],x[0]]),auto.category),variant=input(auto.variant);
+ name.maxLength=200;brand.maxLength=100;model.maxLength=120;variant.maxLength=120;
+ const specs=el('div','filters');let controls={},values={...auto.specs};
+ function drawSpecs(){
+  for(const [key,n] of Object.entries(controls))values[key]=n.value;
+  controls={};specs.replaceChildren();const kind=Object.keys(taxonomy).find(k=>taxonomy[k][0]===category.value)||'other';
+  for(const key of taxonomy[kind][2]){const n=input(values[key]||'');n.placeholder='Não informado';n.maxLength=200;controls[key]=n;specs.append(field(labels[key],n));}
+ }
+ category.addEventListener('change',drawSpecs);drawSpecs();
+ const detail=el('details','facet-group');detail.append(el('summary','','Especificações opcionais'),specs);
+ const identity=el('details','facet-group');identity.append(el('summary','','Revisar dados preenchidos'),add(el('div','filters'),field('Nome',name),field('Marca',brand),field('Modelo sugerido pelo título',model),field('Categoria',category),field('Variante / identificação da fonte (opcional)',variant)),el('small','','O identificador da fonte evita unir automaticamente variantes não verificadas. Edite somente se tiver certeza de que são o mesmo modelo e variante.'));
+ const top=add(el('div','product-head'),img(p.imageUrl),add(el('div','product-info'),el('small','',auto.category+' · '+auto.brand),el('h3','',auto.name),el('small','','Modelo sugerido: '+auto.model)));
+ m.append(top,el('div','divider'),list,el('div','divider'),identity,detail,button('Salvar ofertas selecionadas',async()=>{
+  const keys=checked.filter(x=>x.box.checked).map(x=>x.key);if(!keys.length)throw Error('Selecione pelo menos uma oferta.');
+  const specifications={};for(const [key,n] of Object.entries(controls)){if(n.value.trim())specifications[key]=n.value.trim();}
+  const product=await api('/api/v1/live/previews/'+data.previewId+'/confirm','POST',{product:{name:name.value.trim()||auto.name,brand:brand.value.trim()||auto.brand,model:model.value.trim()||auto.model,category:category.value,variant:variant.value.trim()||auto.variant,imageUrl:p.imageUrl,specifications},offerKeys:keys});
   const next=modalOpen('Produto salvo');next.append(productCard(product,productActions(product)),el('small','','O produto foi salvo no catálogo. Para acompanhar preços, escolha Monitorar.'));
  },'primary'));
 }
